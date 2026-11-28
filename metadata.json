@@ -1,0 +1,6 @@
+{
+  "name": "Entre Ovelhas",
+  "description": "Jogo multiplayer 2D de dedução social com temática bíblica, tarefas interativas das Escrituras, Fog of War e áudio procedural.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
