@@ -8,8 +8,10 @@ interface HomeScreenProps {
   onNicknameChange: (value: string) => void;
   rooms: RoomPublicListItem[];
   error: string | null;
+  isSubmitting: boolean;
   muted: boolean;
   onToggleMute: () => void;
+  onClearError: () => void;
   onRefreshRooms: () => void;
   onCreateRoom: (settings: RoomSettings) => void;
   onJoinRoom: (code: string, password?: string) => void;
@@ -20,8 +22,10 @@ export function HomeScreen({
   onNicknameChange,
   rooms,
   error,
+  isSubmitting,
   muted,
   onToggleMute,
+  onClearError,
   onRefreshRooms,
   onCreateRoom,
   onJoinRoom,
@@ -48,6 +52,7 @@ export function HomeScreen({
       return;
     }
     setLocalError(null);
+    onClearError();
     setShowCreateModal(true);
   };
 
@@ -394,7 +399,11 @@ export function HomeScreen({
               </h2>
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => {
+                  setLocalError(null);
+                  onClearError();
+                  setShowCreateModal(false);
+                }}
                 className="px-2.5 py-1 rounded-lg font-bold text-sm text-[#5C4E41] hover:bg-[#1A1614]/10"
               >
                 Fechar
@@ -523,19 +532,34 @@ export function HomeScreen({
                 </div>
               )}
 
+              {displayError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#FEE2E2] border-2 border-[#991B1B] text-[#7F1D1D] text-xs font-semibold leading-relaxed"
+                >
+                  {displayError}
+                </div>
+              )}
+
               <div className="pt-2 flex gap-2 justify-end">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="cartoon-btn px-4 py-2.5 rounded-xl bg-[#EFE2C6] font-bold text-sm"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setLocalError(null);
+                    onClearError();
+                    setShowCreateModal(false);
+                  }}
+                  className="cartoon-btn px-4 py-2.5 rounded-xl bg-[#EFE2C6] font-bold text-sm disabled:opacity-60"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="cartoon-btn px-5 py-2.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-extrabold text-sm"
+                  disabled={isSubmitting}
+                  className="cartoon-btn px-5 py-2.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-extrabold text-sm disabled:opacity-70"
                 >
-                  Confirmar e Criar
+                  {isSubmitting ? 'Criando sala...' : 'Confirmar e Criar'}
                 </button>
               </div>
             </form>
@@ -562,7 +586,6 @@ export function HomeScreen({
               onSubmit={(e) => {
                 e.preventDefault();
                 onJoinRoom(passwordModalRoom.code, joinPassword);
-                setPasswordModalRoom(null);
               }}
               className="space-y-3"
             >
@@ -574,19 +597,33 @@ export function HomeScreen({
                 placeholder="Senha da sala"
                 className="w-full px-3 py-2 rounded-xl bg-white border-2 border-[#1A1614] font-semibold"
               />
+              {displayError && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-xl bg-[#FEE2E2] border-2 border-[#991B1B] text-[#7F1D1D] text-xs font-semibold leading-relaxed"
+                >
+                  {displayError}
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setPasswordModalRoom(null)}
-                  className="cartoon-btn px-4 py-2 rounded-xl bg-[#EFE2C6] font-bold text-sm"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setLocalError(null);
+                    onClearError();
+                    setPasswordModalRoom(null);
+                  }}
+                  className="cartoon-btn px-4 py-2 rounded-xl bg-[#EFE2C6] font-bold text-sm disabled:opacity-60"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="cartoon-btn px-4 py-2 rounded-xl bg-[#263B59] text-white font-bold text-sm"
+                  disabled={isSubmitting}
+                  className="cartoon-btn px-4 py-2 rounded-xl bg-[#263B59] text-white font-bold text-sm disabled:opacity-70"
                 >
-                  Entrar
+                  {isSubmitting ? 'Entrando...' : 'Entrar'}
                 </button>
               </div>
             </form>

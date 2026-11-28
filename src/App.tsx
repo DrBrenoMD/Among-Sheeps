@@ -34,8 +34,18 @@ const EMPTY_NEARBY: NearbyContext = {
   nearKillTargetName: null,
 };
 
+const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
+
+function getBackendUnavailableMessage(): string {
+  if (SOCKET_URL) {
+    return `Sem conexão com o servidor multiplayer (${SOCKET_URL}). Verifique se o servidor Node.js está ativo e tente novamente.`;
+  }
+  return 'Servidor multiplayer indisponível neste endereço. A Vercel hospeda apenas o frontend estático e não executa o servidor WebSocket (Socket.io); publique o backend Node.js (ex.: Render, Railway ou Cloud Run) e configure VITE_SOCKET_URL na Vercel.';
+}
+
 export default function App() {
   const socketRef = useRef<Socket | null>(null);
+  const socketConnectFailedRef = useRef(false);
   const joystickRef = useRef({ dx: 0, dy: 0 });
   const effectsRef = useRef<CanvasVisualEffect[]>([]);
   const remotePosRef = useRef(
@@ -50,6 +60,7 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomPublicListItem[]>([]);
   const [snapshot, setSnapshot] = useState<RoomClientSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isSubmittingRoom, setIsSubmittingRoom] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
@@ -104,14 +115,17 @@ export default function App() {
     };
   }, []);
 
-  // Connect Socket.io client
+  // Connect Socket.io client (same-origin by default, or external VITE_SOCKET_URL)
   useEffect(() => {
-    const socket = io({
-      transports: ['websocket', 'polling'],
-    });
+    const socketOptions = {
+      transports: ['polling', 'websocket'],
+      timeout: 10000,
+    };
+    const socket = SOCKET_URL ? io(SOCKET_URL, socketOptions) : io(socketOptions);
     socketRef.current = socket;
 
     socket.on('connect', () => {
+      socketConnectFailedRef.current = false;
       const nextId = socket.id || null;
       setMyId(nextId);
       setSnapshot((prev) => {
@@ -140,6 +154,10 @@ export default function App() {
       }
     });
 
+    socket.on('connect_error', () => {
+      socketConnectFailedRef.current = true;
+    });
+
     socket.on('rooms:list', (list: RoomPublicListItem[]) => {
       setRooms(list);
     });
@@ -147,6 +165,7 @@ export default function App() {
     socket.on('room:state', (nextSnap: RoomClientSnapshot) => {
       setMyId(nextSnap.yourId);
       setSnapshot(nextSnap);
+      setIsSubmittingRoom(false);
       setError(null);
       // Update remote positions baseline from authoritative snapshot
       for (const p of nextSnap.players) {
@@ -295,29 +314,97 @@ export default function App() {
   }, [snapshot?.phase]);
 
   // ===================== SOCKET ACTIONS =====================
+  const emitWithConnectionCheck = useCallback(
+    (
+      event: 'room:create' | 'room:join',
+      payload: unknown,
+      fallbackError: string
+    ) => {
+      const socket = socketRef.current;
+      setError(null);
+      setIsSubmittingRoom(true);
+
+      if (!socket) {
+        setIsSubmittingRoom(false);
+        setError(getBackendUnavailableMessage());
+        return;
+      }
+
+      const sendNow = () => {
+        let settled = false;
+        const timeoutId = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          setIsSubmittingRoom(false);
+          setError(getBackendUnavailableMessage());
+        }, 8000);
+
+        socket.emit(event, payload, (res: { ok: boolean; error?: string }) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeoutId);
+          setIsSubmittingRoom(false);
+          if (!res?.ok) {
+            setError(res?.error || fallbackError);
+          }
+        });
+      };
+
+      if (socket.connected) {
+        sendNow();
+        return;
+      }
+
+      if (socketConnectFailedRef.current) {
+        setIsSubmittingRoom(false);
+        setError(getBackendUnavailableMessage());
+        socket.connect();
+        return;
+      }
+
+      let resolved = false;
+      const cleanup = () => {
+        socket.off('connect', onConnect);
+        socket.off('connect_error', onConnectError);
+        window.clearTimeout(waitTimer);
+      };
+      const onConnect = () => {
+        if (resolved) return;
+        resolved = true;
+        cleanup();
+        sendNow();
+      };
+      const onConnectError = () => {
+        if (resolved) return;
+        resolved = true;
+        cleanup();
+        setIsSubmittingRoom(false);
+        setError(getBackendUnavailableMessage());
+      };
+      const waitTimer = window.setTimeout(onConnectError, 3500);
+
+      socket.once('connect', onConnect);
+      socket.once('connect_error', onConnectError);
+      socket.connect();
+    },
+    []
+  );
+
   const handleCreateRoom = (settings: RoomSettings) => {
     soundEngine.unlock();
     soundEngine.playClick();
     setChatMessages([]);
-    socketRef.current?.emit(
-      'room:create',
-      { nickname, settings },
-      (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok) setError(res?.error || 'Não foi possível criar a sala.');
-      }
-    );
+    emitWithConnectionCheck('room:create', { nickname, settings }, 'Não foi possível criar a sala.');
   };
 
   const handleJoinRoom = (code: string, password?: string) => {
     soundEngine.unlock();
     soundEngine.playClick();
     setChatMessages([]);
-    socketRef.current?.emit(
+    emitWithConnectionCheck(
       'room:join',
       { code, nickname, password },
-      (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok) setError(res?.error || 'Não foi possível entrar na sala.');
-      }
+      'Não foi possível entrar na sala.'
     );
   };
 
@@ -502,9 +589,18 @@ export default function App() {
         onNicknameChange={handleNicknameChange}
         rooms={rooms}
         error={error}
+        isSubmitting={isSubmittingRoom}
         muted={muted}
         onToggleMute={handleToggleMute}
-        onRefreshRooms={() => socketRef.current?.emit('rooms:get')}
+        onClearError={() => setError(null)}
+        onRefreshRooms={() => {
+          if (socketRef.current?.connected) {
+            socketRef.current.emit('rooms:get');
+          } else {
+            setError(getBackendUnavailableMessage());
+            socketRef.current?.connect();
+          }
+        }}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
       />

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: entre-ovelhas
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:server
+    envVars:
+      - key: NODE_ENV
+        value: production
